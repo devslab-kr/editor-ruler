@@ -3,6 +3,7 @@ import {
   createRuler,
   createVRuler,
   detectLanguage,
+  readBlockIndent,
   resolveRulerLabels,
   type Guides,
   type GuideSet,
@@ -302,13 +303,7 @@ export function defineRulerPlugin(FroalaEditor: any, defineOptions: DefineRulerP
       if (!block) {
         return { contentWidth, leftMargin: 0, rightMargin: 0, firstLineIndent: 0 };
       }
-      const style = win.getComputedStyle(block);
-      return {
-        contentWidth,
-        leftMargin: parseFloat(style.marginLeft) || 0,
-        rightMargin: parseFloat(style.marginRight) || 0,
-        firstLineIndent: parseFloat(style.textIndent) || 0,
-      };
+      return { contentWidth, ...readBlockIndent(block) };
     }
 
     function currentTable(): HTMLTableElement | null {
@@ -323,7 +318,7 @@ export function defineRulerPlugin(FroalaEditor: any, defineOptions: DefineRulerP
 
     function contentLeft(): number {
       const el = editorEl();
-      return el.getBoundingClientRect().left + contentPadding('paddingLeft');
+      return el.getBoundingClientRect().left + el.clientLeft + contentPadding('paddingLeft');
     }
 
     /** Column boundaries of the selected table in ruler coords, or null. */
@@ -398,14 +393,21 @@ export function defineRulerPlugin(FroalaEditor: any, defineOptions: DefineRulerP
       return vVisible || (vGutter() && vwrap) ? 23 : 0;
     }
 
+    /** Borders between the wrapper's outer edge and the editable's padding. */
+    function borderInset(side: 'clientLeft' | 'clientTop'): number {
+      const el = editorEl();
+      const wrapper = wrapperEl();
+      return el[side] + (wrapper === el ? 0 : wrapper[side]);
+    }
+
     function alignMount(): void {
       if (!mount) return;
-      mount.style.paddingLeft = `${contentPadding('paddingLeft') + vRulerOffset()}px`;
+      mount.style.paddingLeft = `${borderInset('clientLeft') + contentPadding('paddingLeft') + vRulerOffset()}px`;
     }
 
     function refresh(): void {
       alignMount();
-      if (vmount) vmount.style.paddingTop = `${contentPadding('paddingTop')}px`;
+      if (vmount) vmount.style.paddingTop = `${borderInset('clientTop') + contentPadding('paddingTop')}px`;
       ruler?.refresh();
       vruler?.refresh();
       guides?.refresh();
@@ -556,8 +558,8 @@ export function defineRulerPlugin(FroalaEditor: any, defineOptions: DefineRulerP
 
       if (editor.opts.rulerGuides !== false) {
         guides = createGuides(wrapper, {
-          getOffsetLeft: () => contentPadding('paddingLeft'),
-          getOffsetTop: () => contentPadding('paddingTop'),
+          getOffsetLeft: () => el.clientLeft + contentPadding('paddingLeft'),
+          getOffsetTop: () => el.clientTop + contentPadding('paddingTop'),
         });
       }
 

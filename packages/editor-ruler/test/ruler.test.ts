@@ -147,4 +147,29 @@ describe('createRuler', () => {
     window.dispatchEvent(pointer('pointerup', 130));
     expect(changes).toHaveLength(0);
   });
+
+  it('a click on a handle without moving reports nothing', () => {
+    const { changes, mount } = makeHarness();
+    for (const handle of mount.querySelectorAll('.edr-handle')) {
+      handle.dispatchEvent(pointer('pointerdown', 100));
+      // Browsers may send a pointermove at the same spot during a plain click.
+      window.dispatchEvent(pointer('pointermove', 100));
+      window.dispatchEvent(pointer('pointerup', 100));
+    }
+    expect(changes).toEqual([]);
+  });
+
+  it('pointercancel ends a drag with one commit and stops following the pointer', () => {
+    const { changes, mount } = makeHarness();
+    const left = mount.querySelector('.edr-handle-left') as HTMLElement;
+    left.dispatchEvent(pointer('pointerdown', 100));
+    window.dispatchEvent(pointer('pointermove', 130));
+    window.dispatchEvent(pointer('pointercancel', 0));
+    window.dispatchEvent(pointer('pointermove', 200));
+    window.dispatchEvent(pointer('pointerup', 200));
+    expect(changes).toEqual([
+      { change: { leftMargin: 80 }, phase: 'drag' },
+      { change: { leftMargin: 80 }, phase: 'commit' },
+    ]);
+  });
 });

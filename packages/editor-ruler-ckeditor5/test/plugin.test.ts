@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClassicEditor, Essentials, Heading, Paragraph } from 'ckeditor5';
 import { EditorRulerPlugin } from '../src/index';
 
@@ -188,5 +188,90 @@ describe('EditorRulerPlugin (CKEditor 5)', () => {
     const { editor, host } = await makeEditor();
     await editor.destroy();
     expect(host.querySelector('.edr-ck-mount')).toBeNull();
+  });
+
+  it('a click on a handle changes nothing and adds no undo step', async () => {
+    const { editor, host } = await makeEditor('<p style="margin-left:40px;">One</p><p>Two</p>');
+    editor.model.change((writer: any) =>
+      writer.setSelection(writer.createRangeIn(editor.model.document.getRoot())),
+    );
+    const before = editor.getData();
+    const left = host.querySelector('.edr-handle-left') as HTMLElement;
+    left.dispatchEvent(pointer('pointerdown', 40));
+    window.dispatchEvent(pointer('pointerup', 40));
+    expect(editor.getData()).toBe(before);
+    expect(editor.commands.get('undo').isEnabled).toBe(false);
+  });
+
+  it('converts absolute lengths to px on load', async () => {
+    const { editor } = await makeEditor(
+      '<p style="margin-left:36pt;margin-right:1in;text-indent:-18pt;">Word paste</p>',
+    );
+    const block = editor.model.document.getRoot().getChild(0);
+    expect(block.getAttribute('rulerMarginLeft')).toBe(48);
+    expect(block.getAttribute('rulerMarginRight')).toBe(96);
+    expect(block.getAttribute('rulerTextIndent')).toBe(-24);
+  });
+
+  it('writes font- and layout-relative values back untouched', async () => {
+    const { editor } = await makeEditor(
+      '<p style="margin-left:2em;margin-right:auto;text-indent:5%;">Kept</p>',
+    );
+    const data = editor.getData();
+    for (const style of ['margin-left:2em', 'margin-right:auto', 'text-indent:5%']) {
+      expect(data).toContain(style);
+    }
+  });
+
+  it('starts from the rendered size of a relative value and can undo back to it', async () => {
+    const { editor, host } = await makeEditor('<p style="margin-left:2em;margin-right:3em;">Kept</p>');
+    const real = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      el.tagName === 'P'
+        ? ({ marginLeft: '32px', marginRight: '48px', textIndent: '0px' } as CSSStyleDeclaration)
+        : real(el, pseudo),
+    );
+    const left = host.querySelector('.edr-handle-left') as HTMLElement;
+    left.dispatchEvent(pointer('pointerdown', 0));
+    window.dispatchEvent(pointer('pointermove', 10));
+    window.dispatchEvent(pointer('pointerup', 10));
+    spy.mockRestore();
+    expect(editor.getData()).toContain('margin-left:42px');
+    expect(editor.getData()).toContain('margin-right:3em');
+    editor.execute('undo');
+    expect(editor.getData()).toContain('margin-left:2em');
+  });
+
+  it('shows a relative value at its rendered size right after setData', async () => {
+    const { editor, host } = await makeEditor();
+    const real = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      el.tagName === 'P'
+        ? ({
+            marginLeft: (el as HTMLElement).style.marginLeft === '2em' ? '32px' : '0px',
+            marginRight: '0px',
+            textIndent: '0px',
+          } as CSSStyleDeclaration)
+        : real(el, pseudo),
+    );
+    editor.setData('<p style="margin-left:2em;">Relative</p>');
+    spy.mockRestore();
+    expect((host.querySelector('.edr-handle-left') as HTMLElement).style.left).toBe('32px');
+  });
+
+  it('puts ruler 0 on the text edge, also when the vertical strip appears', async () => {
+    const { editor, host, domRoot } = await makeEditor();
+    const mount = host.querySelector('.edr-ck-mount') as HTMLElement;
+    let offsetLeft = 16;
+    Object.defineProperty(mount, 'offsetLeft', { value: 16 });
+    Object.defineProperty(domRoot, 'offsetLeft', { get: () => offsetLeft });
+    Object.defineProperty(domRoot, 'clientLeft', { value: 1 });
+    domRoot.style.paddingLeft = '10px';
+    window.dispatchEvent(new Event('resize'));
+    expect(mount.style.paddingLeft).toBe('11px');
+
+    offsetLeft = 39; // the 23px strip pushes the editable
+    editor.plugins.get('EditorRuler').showVRuler();
+    expect(mount.style.paddingLeft).toBe('34px');
   });
 });

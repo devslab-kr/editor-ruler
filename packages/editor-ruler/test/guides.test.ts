@@ -155,4 +155,100 @@ describe('createGuides — design-tool orientation', () => {
     expect((container.querySelector('.edr-guide-x') as HTMLElement).style.left).toBe('160px');
     expect((container.querySelector('.edr-guide-y') as HTMLElement).style.top).toBe('55px');
   });
+
+  it('pointercancel discards a guide being created', () => {
+    const { container, guides, rulerRoot } = makeSetup();
+    rulerRoot.dispatchEvent(pointer('pointerdown', 150, 5));
+    window.dispatchEvent(pointer('pointermove', 150, 90));
+    window.dispatchEvent(pointer('pointercancel', 0, 0));
+    expect(container.querySelector('.edr-guide')).toBeNull();
+    // The next tap below the ruler must not drop a stray guide.
+    window.dispatchEvent(pointer('pointerup', 150, 90));
+    expect(guides.list()).toEqual({ x: [], y: [] });
+  });
+
+  it('pointercancel puts a dragged guide back', () => {
+    const { container, guides, onChange } = makeSetup();
+    guides.set({ y: [50] });
+    onChange.mockClear();
+    const el = container.querySelector('.edr-guide-y') as HTMLElement;
+    el.dispatchEvent(pointer('pointerdown', 80, 70));
+    window.dispatchEvent(pointer('pointermove', 80, 120));
+    window.dispatchEvent(pointer('pointercancel', 0, 0));
+    window.dispatchEvent(pointer('pointermove', 80, 200));
+    expect(guides.list().y).toEqual([50]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a click on a guide neither moves, deletes, nor notifies', () => {
+    const { container, guides, onChange } = makeSetup();
+    guides.set({ x: [0] });
+    onChange.mockClear();
+    const el = container.querySelector('.edr-guide-x') as HTMLElement;
+    // The grab area reaches 3px past the container edge.
+    el.dispatchEvent(pointer('pointerdown', -2, 50));
+    window.dispatchEvent(pointer('pointerup', -2, 50));
+    expect(guides.list().x).toEqual([0]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('touch drags on every drag surface are not taken over by panning', () => {
+    const { container, guides, rulerRoot, vrulerRoot } = makeSetup();
+    guides.set({ x: [10] });
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+    createRuler(mount, {
+      getMetrics: () => ({ contentWidth: 600, leftMargin: 0, rightMargin: 0, firstLineIndent: 0 }),
+      onChange: () => {},
+      columns: { get: () => [0, 300, 600], onChange: () => {} },
+    });
+    const surfaces = [
+      rulerRoot,
+      vrulerRoot,
+      container.querySelector('.edr-guide')!,
+      mount.querySelector('.edr-colmark')!,
+    ];
+    // jsdom leaves touch-action out of computed styles, so match the rules.
+    const rules = Array.from(
+      document.querySelector<HTMLStyleElement>('style[data-edr-styles]')!.sheet!.cssRules,
+    ) as CSSStyleRule[];
+    const blocksPanning = (el: Element) =>
+      rules.some((r) => r.style?.getPropertyValue('touch-action') === 'none' && el.matches(r.selectorText));
+    for (const el of surfaces) expect(blocksPanning(el), el.className).toBe(true);
+    // Without guides the strip is not a drag surface, so the page may still pan.
+    expect(blocksPanning(mount.querySelector('.edr-ruler')!)).toBe(false);
+  });
+
+  it('a guide dropped in a scrolled, bordered container lands under the pointer', () => {
+    const { container, guides, rulerRoot, vrulerRoot } = makeSetup();
+    Object.defineProperties(container, {
+      clientLeft: { value: 2 },
+      clientTop: { value: 3 },
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 900 },
+      clientWidth: { value: 600 },
+      scrollWidth: { value: 1200 },
+    });
+    container.scrollTop = 100;
+    container.scrollLeft = 10;
+    rulerRoot.dispatchEvent(pointer('pointerdown', 150, 5));
+    window.dispatchEvent(pointer('pointermove', 150, 90));
+    window.dispatchEvent(pointer('pointerup', 150, 90));
+    vrulerRoot.dispatchEvent(pointer('pointerdown', 5, 100));
+    window.dispatchEvent(pointer('pointermove', 260, 100));
+    window.dispatchEvent(pointer('pointerup', 260, 100));
+    // pointer - border + scroll - offset
+    expect(guides.list()).toEqual({ x: [260 - 2 + 10 - 40], y: [90 - 3 + 100 - 20] });
+    const layer = container.querySelector('.edr-guides') as HTMLElement;
+    expect(layer.style.height).toBe('900px');
+    expect(layer.style.width).toBe('1200px');
+
+    // Scrolling during a drag keeps the guide under the pointer.
+    const guide = container.querySelector('.edr-guide-y') as HTMLElement;
+    guide.dispatchEvent(pointer('pointerdown', 150, 90));
+    container.scrollTop = 130;
+    window.dispatchEvent(pointer('pointermove', 150, 100));
+    window.dispatchEvent(pointer('pointerup', 150, 100));
+    expect(guides.list().y).toEqual([167 + 10 + 30]);
+  });
 });

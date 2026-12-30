@@ -31,6 +31,10 @@ ruler.setUnit('in');  // 눈금 전환
 ruler.destroy();
 ```
 
+핸들을 끌지 않고 클릭만 하면 `onChange`가 호출되지 않습니다. 브라우저가 드래그를 취소해도(`pointercancel`) 마지막 값으로 `commit`이 한 번 옵니다.
+
+`guides`를 쓰면 줄자 위에서 손가락으로 끌 때 페이지가 스크롤되는 대신 가이드가 만들어집니다. `createGuides`의 `getOffsetLeft` / `getOffsetTop`은 컨테이너의 패딩 경계(테두리 안쪽)에서 줄자 0점까지의 거리입니다. 컨테이너의 스크롤 위치는 자동으로 반영됩니다.
+
 핸들은 ARIA 속성을 갖춘 키보드 접근 가능한 슬라이더입니다 (`←`/`→`, `Shift` ×10, `Home`/`End`). 스타일은 CSS 커스텀 프로퍼티로: `--edr-bg`, `--edr-border`, `--edr-fg`, `--edr-handle`, `--edr-handle-active`, `--edr-accent`.
 
 CDN 사용(빌드 도구 없이) — iife 빌드가 전역 `EditorRuler`를 노출합니다:

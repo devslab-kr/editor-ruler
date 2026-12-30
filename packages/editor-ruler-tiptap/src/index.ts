@@ -3,7 +3,10 @@ import {
   createGuides,
   createRuler,
   createVRuler,
+  parseCssIndent,
+  readBlockIndent,
   resolveRulerLabels,
+  rulerInset,
   type Guides,
   type Ruler,
   type RulerChange,
@@ -18,7 +21,18 @@ export interface RulerIndent {
   marginLeft?: number;
   marginRight?: number;
   textIndent?: number;
+  /**
+   * Loaded values with no fixed px size (`2em`, `5%`, `auto`), rendered back
+   * exactly as they came in. Moving a ruler handle replaces them with px.
+   */
+  raw?: { marginLeft?: string; marginRight?: string; textIndent?: string };
 }
+
+const INDENT_STYLES = [
+  ['marginLeft', 'margin-left'],
+  ['marginRight', 'margin-right'],
+  ['textIndent', 'text-indent'],
+] as const;
 
 export interface EditorRulerOptions {
   /** Node types that carry indentation. */
@@ -51,24 +65,20 @@ export interface EditorRulerOptions {
 function styleOf(indent: RulerIndent | null | undefined): string | null {
   if (!indent) return null;
   const parts: string[] = [];
-  if (indent.marginLeft != null) parts.push(`margin-left: ${indent.marginLeft}px`);
-  if (indent.marginRight != null) parts.push(`margin-right: ${indent.marginRight}px`);
-  if (indent.textIndent != null) parts.push(`text-indent: ${indent.textIndent}px`);
+  for (const [key, property] of INDENT_STYLES) {
+    if (indent[key] != null) parts.push(`${property}: ${indent[key]}px`);
+    else if (indent.raw?.[key]) parts.push(`${property}: ${indent.raw[key]}`);
+  }
   return parts.length > 0 ? parts.join('; ') : null;
 }
 
 function parseIndent(element: HTMLElement): RulerIndent | null {
-  const read = (value: string): number | undefined => {
-    const n = parseFloat(value);
-    return Number.isFinite(n) ? n : undefined;
-  };
   const indent: RulerIndent = {};
-  const ml = read(element.style.marginLeft);
-  if (ml !== undefined) indent.marginLeft = ml;
-  const mr = read(element.style.marginRight);
-  if (mr !== undefined) indent.marginRight = mr;
-  const ti = read(element.style.textIndent);
-  if (ti !== undefined) indent.textIndent = ti;
+  for (const [key] of INDENT_STYLES) {
+    const value = parseCssIndent(element.style[key]);
+    if (typeof value === 'number') indent[key] = value;
+    else if (value !== null) indent.raw = { ...indent.raw, [key]: value };
+  }
   return Object.keys(indent).length > 0 ? indent : null;
 }
 
@@ -97,6 +107,7 @@ export interface RulerStorage {
  */
 interface InternalRulerStorage extends RulerStorage {
   setVerticalVisible: ((visible: boolean) => void) | null;
+  align: (() => void) | null;
   cleanup: (() => void) | null;
 }
 
@@ -164,16 +175,21 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
       visible: true,
       verticalVisible: false,
       setVerticalVisible: null,
+      align: null,
       cleanup: null,
     };
   },
 
   addCommands() {
-    const setVisible = (storage: RulerStorage, visible: boolean): boolean => {
+    const setVisible = (storage: InternalRulerStorage, visible: boolean): boolean => {
       if (!storage.host) return false;
       storage.host.style.display = visible ? '' : 'none';
       storage.visible = visible;
-      if (visible) storage.ruler?.refresh();
+      if (visible) {
+        // A hidden mount has no position, so it could not be aligned until now.
+        storage.align?.();
+        storage.ruler?.refresh();
+      }
       return true;
     };
     const setVertical = (storage: InternalRulerStorage, visible: boolean): boolean => {
@@ -183,9 +199,9 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
     };
     const internal = (): InternalRulerStorage => this.storage as InternalRulerStorage;
     return {
-      showRuler: () => () => setVisible(this.storage, true),
-      hideRuler: () => () => setVisible(this.storage, false),
-      toggleRuler: () => () => setVisible(this.storage, !this.storage.visible),
+      showRuler: () => () => setVisible(internal(), true),
+      hideRuler: () => () => setVisible(internal(), false),
+      toggleRuler: () => () => setVisible(internal(), !this.storage.visible),
       showVerticalRuler: () => () => setVertical(internal(), true),
       hideVerticalRuler: () => () => setVertical(internal(), false),
       toggleVerticalRuler: () => () => setVertical(internal(), !this.storage.verticalVisible),
@@ -253,12 +269,17 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
         0,
         dom.clientWidth - padding('paddingLeft') - padding('paddingRight'),
       );
-      const indent: RulerIndent = currentBlocks()[0]?.node.attrs.rulerIndent ?? {};
+      const block = currentBlocks()[0];
+      const indent: RulerIndent = block?.node.attrs.rulerIndent ?? {};
+      // Values without a fixed px size are shown as the browser renders them.
+      const el = block && indent.raw ? (view.nodeDOM(block.pos) as HTMLElement | null) : null;
+      const rendered = el?.nodeType === 1 ? readBlockIndent(el) : null;
       return {
         contentWidth,
-        leftMargin: indent.marginLeft ?? 0,
-        rightMargin: indent.marginRight ?? 0,
-        firstLineIndent: indent.textIndent ?? 0,
+        leftMargin: indent.marginLeft ?? (indent.raw?.marginLeft ? rendered?.leftMargin : 0) ?? 0,
+        rightMargin: indent.marginRight ?? (indent.raw?.marginRight ? rendered?.rightMargin : 0) ?? 0,
+        firstLineIndent:
+          indent.textIndent ?? (indent.raw?.textIndent ? rendered?.firstLineIndent : 0) ?? 0,
       };
     }
 
@@ -271,11 +292,19 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
       const tr = state.tr;
       for (const { node, pos } of currentBlocks()) {
         const prev: RulerIndent = (baseline?.get(pos) ?? node.attrs.rulerIndent) ?? {};
-        const next: RulerIndent = { ...prev };
-        if (change.leftMargin !== undefined) next.marginLeft = change.leftMargin;
-        if (change.rightMargin !== undefined) next.marginRight = change.rightMargin;
-        if (change.firstLineIndent !== undefined) next.textIndent = change.firstLineIndent;
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, rulerIndent: next });
+        const { raw, ...next }: RulerIndent = { ...prev };
+        const kept = { ...raw };
+        const write = (key: 'marginLeft' | 'marginRight' | 'textIndent', value?: number) => {
+          if (value === undefined) return;
+          next[key] = value;
+          delete kept[key];
+        };
+        write('marginLeft', change.leftMargin);
+        write('marginRight', change.rightMargin);
+        write('textIndent', change.firstLineIndent);
+        const rulerIndent: RulerIndent =
+          Object.keys(kept).length > 0 ? { ...next, raw: kept } : next;
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, rulerIndent });
       }
       if (!tr.docChanged) return;
       if (!addToHistory) tr.setMeta('addToHistory', false);
@@ -317,14 +346,15 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
     if (options.guides) {
       const container = dom.parentElement ?? host;
       guides = createGuides(container, {
-        getOffsetLeft: () => dom.offsetLeft + padding('paddingLeft'),
-        getOffsetTop: () => dom.offsetTop + padding('paddingTop'),
+        getOffsetLeft: () => dom.offsetLeft + dom.clientLeft + padding('paddingLeft'),
+        getOffsetTop: () => dom.offsetTop + dom.clientTop + padding('paddingTop'),
       });
     }
 
     const align = () => {
-      host.style.paddingLeft = `${dom.offsetLeft + padding('paddingLeft')}px`;
+      host.style.paddingLeft = `${rulerInset(host, dom)}px`;
     };
+    storage.align = align;
 
     const ruler = createRuler(host, {
       unit: options.unit,
@@ -352,7 +382,7 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
       vmount.className = 'edr-tiptap-vmount';
       vwrap.appendChild(vmount);
       vwrap.appendChild(dom);
-      vmount.style.paddingTop = `${padding('paddingTop')}px`;
+      vmount.style.paddingTop = `${dom.clientTop + padding('paddingTop')}px`;
       storage.vruler = createVRuler(vmount, {
         unit: ruler.getUnit(),
         ...(guides ? { guides } : {}),
@@ -415,6 +445,7 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
       storage.vruler?.destroy();
       storage.vruler = null;
       storage.setVerticalVisible = null;
+      storage.align = null;
       if (vwrap) {
         vwrap.parentElement?.insertBefore(dom, vwrap);
         vwrap.remove();
@@ -432,6 +463,7 @@ export const EditorRuler = Extension.create<EditorRulerOptions, RulerStorage>({
   onUpdate() {
     this.storage.ruler?.refresh();
     this.storage.vruler?.refresh();
+    this.storage.guides?.refresh();
   },
 
   onDestroy() {

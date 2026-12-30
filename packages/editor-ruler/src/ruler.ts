@@ -1,4 +1,5 @@
 import { clamp, computeTicks, type RulerUnit } from './units';
+import { trackDrag } from './drag';
 import { ensureStyles } from './styles';
 import type { Guides } from './guides';
 
@@ -46,6 +47,7 @@ export interface RulerOptions {
   /**
    * Receives changed values in px. Fired repeatedly with phase 'drag' while a handle
    * moves, and once with phase 'commit' on release (the undo-boundary moment).
+   * Pressing and releasing a handle without moving it reports nothing.
    */
   onChange: (change: RulerChange, phase: RulerChangePhase) => void;
   unit?: RulerUnit;
@@ -287,19 +289,20 @@ export function createRuler(mount: HTMLElement, options: RulerOptions): Ruler {
         const startX = down.clientX;
         const startEdge = columnEdges[index] ?? 0;
         let last = startEdge;
-        const onMove = (move: PointerEvent) => {
-          const raw = startEdge + (move.clientX - startX);
-          const snapped = snapPosition(raw);
-          last = applyColumn(marker, index, snapped ?? raw, 'drag');
-        };
-        const onUp = () => {
-          doc.defaultView?.removeEventListener('pointermove', onMove);
-          doc.defaultView?.removeEventListener('pointerup', onUp);
-          applyColumn(marker, index, last, 'commit');
-          refresh();
-        };
-        doc.defaultView?.addEventListener('pointermove', onMove, { signal });
-        doc.defaultView?.addEventListener('pointerup', onUp, { signal });
+        let moved = false;
+        trackDrag(doc.defaultView!, down, signal, {
+          move(move) {
+            if (!moved && move.clientX === startX) return;
+            moved = true;
+            const raw = startEdge + (move.clientX - startX);
+            const snapped = snapPosition(raw);
+            last = applyColumn(marker, index, snapped ?? raw, 'drag');
+          },
+          end() {
+            if (moved) applyColumn(marker, index, last, 'commit');
+            refresh();
+          },
+        });
       },
       { signal },
     );
@@ -384,27 +387,30 @@ export function createRuler(mount: HTMLElement, options: RulerOptions): Ruler {
         const startValue = valueOf(spec.key, startMetrics);
         const startX = down.clientX;
         let lastValue = startValue;
+        let moved = false;
 
-        const onMove = (move: PointerEvent) => {
-          const raw = startValue + spec.sign * (move.clientX - startX);
-          const lo = spec.min(startMetrics);
-          const hi = Math.max(lo, spec.max(startMetrics, minColumn));
-          let value = clamp(raw, lo, hi);
-          const snapped = snapPosition(spec.position({ ...startMetrics, [spec.key]: value }));
-          if (snapped !== null) {
-            value = clamp(spec.valueForPosition(startMetrics, snapped), lo, hi);
-          }
-          lastValue = value;
-          applyValue(spec, startMetrics, lastValue, 'drag');
-        };
-        const onUp = () => {
-          doc.defaultView?.removeEventListener('pointermove', onMove);
-          doc.defaultView?.removeEventListener('pointerup', onUp);
-          applyValue(spec, startMetrics, lastValue, 'commit');
-          refresh();
-        };
-        doc.defaultView?.addEventListener('pointermove', onMove, { signal });
-        doc.defaultView?.addEventListener('pointerup', onUp, { signal });
+        trackDrag(doc.defaultView!, down, signal, {
+          move(move) {
+            if (!moved && move.clientX === startX) return;
+            moved = true;
+            const raw = startValue + spec.sign * (move.clientX - startX);
+            const lo = spec.min(startMetrics);
+            const hi = Math.max(lo, spec.max(startMetrics, minColumn));
+            let value = clamp(raw, lo, hi);
+            const snapped = snapPosition(spec.position({ ...startMetrics, [spec.key]: value }));
+            if (snapped !== null) {
+              value = clamp(spec.valueForPosition(startMetrics, snapped), lo, hi);
+            }
+            lastValue = value;
+            applyValue(spec, startMetrics, lastValue, 'drag');
+          },
+          // A cancelled drag commits too: the host already shows the last value
+          // and needs its undo boundary.
+          end() {
+            if (moved) applyValue(spec, startMetrics, lastValue, 'commit');
+            refresh();
+          },
+        });
       },
       { signal },
     );

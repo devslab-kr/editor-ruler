@@ -646,4 +646,57 @@ describe('defineRulerPlugin', () => {
     leftHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(paragraph.style.marginLeft).toBe('1px');
   });
+
+  it('a guide dropped while the wrapper is scrolled lands under the pointer', () => {
+    const FE = makeFroalaConstructor();
+    defineRulerPlugin(FE);
+    const { editor, container, wrapper } = makeEditor();
+    Object.defineProperty(wrapper, 'clientHeight', { value: 300 });
+    Object.defineProperty(wrapper, 'scrollHeight', { value: 900 });
+    const api = FE.PLUGINS.ruler!(editor);
+    api._init();
+    wrapper.scrollTop = 200;
+
+    const strip = container.querySelector('.edr-ruler') as HTMLElement;
+    strip.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 0, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 100, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 100, clientY: 50 }));
+    expect(api.getGuides().y).toEqual([250]);
+    // Vertical guides span all of the scrolled content, not just the viewport.
+    expect((wrapper.querySelector('.edr-guides') as HTMLElement).style.height).toBe('900px');
+  });
+
+  it('a click on a handle writes no style and no undo step', () => {
+    const FE = makeFroalaConstructor();
+    defineRulerPlugin(FE);
+    const { editor, container, paragraph } = makeEditor();
+    FE.PLUGINS.ruler!(editor)._init();
+    const handle = container.querySelector('.edr-handle-left') as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 10 }));
+    expect(paragraph.getAttribute('style')).toBeNull();
+    expect(editor.undo.saveStep).not.toHaveBeenCalled();
+  });
+
+  it('reads a percentage text-indent against the block width, not as px', () => {
+    const FE = makeFroalaConstructor();
+    defineRulerPlugin(FE);
+    const { editor, container, paragraph } = makeEditor();
+    // Browsers keep a text-indent percentage in the computed style.
+    paragraph.style.textIndent = '5%';
+    Object.defineProperty(paragraph, 'clientWidth', { value: 400 });
+    FE.PLUGINS.ruler!(editor)._init();
+    const indent = container.querySelector('.edr-handle-indent') as HTMLElement;
+    expect(indent.style.left).toBe('20px');
+  });
+
+  it('aligns the ruler past the wrapper border', () => {
+    const FE = makeFroalaConstructor();
+    defineRulerPlugin(FE);
+    const { editor, container, wrapper } = makeEditor();
+    Object.defineProperty(wrapper, 'clientLeft', { value: 1 });
+    editor.el.style.paddingLeft = '20px';
+    FE.PLUGINS.ruler!(editor)._init();
+    expect((container.querySelector('.edr-froala-mount') as HTMLElement).style.paddingLeft).toBe('21px');
+  });
 });

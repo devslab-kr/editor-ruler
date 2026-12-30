@@ -88,4 +88,25 @@ describe('column markers', () => {
     window.dispatchEvent(pointer('pointerup', 300, 60));
     expect(guides.list()).toEqual({ x: [], y: [] });
   });
+
+  it('a click on a marker without moving reports nothing', () => {
+    const { mount, onColumnChange } = makeSetup([0, 200, 400, 600]);
+    const marker = mount.querySelector('.edr-colmark') as HTMLElement;
+    marker.dispatchEvent(pointer('pointerdown', 200));
+    window.dispatchEvent(pointer('pointerup', 200));
+    expect(onColumnChange).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel ends a marker drag', () => {
+    const { mount, onColumnChange } = makeSetup([0, 200, 400, 600]);
+    const marker = mount.querySelector('.edr-colmark') as HTMLElement;
+    marker.dispatchEvent(pointer('pointerdown', 200));
+    window.dispatchEvent(pointer('pointermove', 240));
+    window.dispatchEvent(pointer('pointercancel', 0));
+    window.dispatchEvent(pointer('pointermove', 300));
+    expect(onColumnChange.mock.calls).toEqual([
+      [1, 240, 'drag'],
+      [1, 240, 'commit'],
+    ]);
+  });
 });

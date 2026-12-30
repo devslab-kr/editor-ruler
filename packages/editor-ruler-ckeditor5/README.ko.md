@@ -44,6 +44,8 @@ ClassicEditor.create(document.querySelector('#editor'), {
 
 들여쓰기는 모델 속성(`rulerMarginLeft` / `rulerMarginRight` / `rulerTextIndent`)으로 저장되고 **순수 인라인 CSS**(`<p style="margin-left:75px">`)로 다운캐스트됩니다 — `getData()` 출력이 그대로 이식 가능하고, 기존 인라인 들여쓰기도 업캐스트되어 들어옵니다. 드래그 제스처 전체가 정확히 **undo 1스텝**입니다.
 
+불러온 내용의 절대 길이(`36pt`, `1cm`)는 같은 크기의 px 숫자로 바뀝니다. px 크기가 정해지지 않은 값(`2em`, `5%`, `auto`)은 같은 모델 속성에 문자열로 남아 그대로 다시 출력되므로, 이 속성을 직접 읽는 코드는 `number | string`을 받아야 합니다. 줄자에는 화면에 렌더된 크기로 표시되고, 핸들을 움직이면 그 값만 px로 바뀝니다.
+
 플러그인이 **`editorRuler` 툴바 항목**을 등록합니다 — 줄자 아이콘 드롭다운 하나에 보이기/숨기기·세로 줄자·가이드 잠금·가이드 지우기·cm/인치/px 전환 (활성 상태 체크 표시, 라벨은 에디터 UI 언어 추종 — ko/en 내장). 전체 API는 `editor.plugins.get('EditorRuler')`에도 있습니다 (`ruler`, `vruler`, `guides`, `show`/`hide`/`toggle`, `showVRuler`/`hideVRuler`/`toggleVRuler`, `setUnit`, `setGuidesLocked`, `clearGuides`). 세로 줄자에서 오른쪽으로 드래그하면 세로 가이드가 생깁니다.
 
 `ckeditor5 >= 42` (통합 npm 패키지) 필요.

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorRuler } from '../src/index';
@@ -177,6 +177,89 @@ describe('EditorRuler (Tiptap)', () => {
     window.dispatchEvent(pointer('pointerup', 100, 50));
     expect(element.querySelector('.edr-guides .edr-guide-y')).toBeTruthy();
     expect(editor.getHTML()).not.toContain('edr-guide');
+    editor.destroy();
+  });
+
+  it('a click on a handle changes nothing and adds no undo step', async () => {
+    const { editor, element } = await makeEditor(
+      '<p style="margin-left: 40px">One</p><p>Two</p>',
+    );
+    editor.commands.selectAll();
+    const before = editor.getHTML();
+    let updates = 0;
+    editor.on('update', () => updates++);
+    const left = element.querySelector('.edr-handle-left') as HTMLElement;
+    left.dispatchEvent(pointer('pointerdown', 40));
+    window.dispatchEvent(pointer('pointerup', 40));
+    expect(editor.getHTML()).toBe(before);
+    expect(updates).toBe(0);
+    expect(editor.can().undo()).toBe(false);
+    editor.destroy();
+  });
+
+  it('converts absolute lengths to px on load', async () => {
+    const { editor } = await makeEditor(
+      '<p style="margin-left: 36pt; margin-right: 1in; text-indent: -18pt">Word paste</p>',
+    );
+    expect(editor.state.doc.firstChild!.attrs.rulerIndent).toEqual({
+      marginLeft: 48,
+      marginRight: 96,
+      textIndent: -24,
+    });
+    editor.destroy();
+  });
+
+  it('writes font- and layout-relative values back untouched', async () => {
+    const { editor } = await makeEditor(
+      '<p style="margin-left: 2em; margin-right: auto; text-indent: 5%">Kept</p>',
+    );
+    const style = 'margin-left: 2em; margin-right: auto; text-indent: 5%';
+    expect(editor.getHTML()).toContain(style);
+    // …and through a JSON round trip.
+    editor.commands.setContent(editor.getJSON());
+    expect(editor.getHTML()).toContain(style);
+    editor.destroy();
+  });
+
+  it('starts from the rendered size of a relative value and replaces only that value', async () => {
+    const { editor, element } = await makeEditor(
+      '<p style="margin-left: 2em; margin-right: 3em">Kept</p>',
+    );
+    const real = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      el.tagName === 'P'
+        ? ({ marginLeft: '32px', marginRight: '48px', textIndent: '0px' } as CSSStyleDeclaration)
+        : real(el, pseudo),
+    );
+    const left = element.querySelector('.edr-handle-left') as HTMLElement;
+    left.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(editor.getHTML()).toContain('margin-left: 33px; margin-right: 3em');
+    expect(editor.state.doc.firstChild!.attrs.rulerIndent).toEqual({
+      marginLeft: 33,
+      raw: { marginRight: '3em' },
+    });
+    editor.commands.undo();
+    expect(editor.getHTML()).toContain('margin-left: 2em; margin-right: 3em');
+    spy.mockRestore();
+    editor.destroy();
+  });
+
+  it('puts ruler 0 on the text edge in bordered, padded hosts', async () => {
+    const { editor, element } = await makeEditor();
+    const dom = editor.view.dom as HTMLElement;
+    const mount = element.querySelector('.edr-tiptap-mount') as HTMLElement;
+    // Both start 16px in because of the parent's padding; the editable has a
+    // 2px border and 10px of its own padding.
+    Object.defineProperty(mount, 'offsetLeft', { value: 16 });
+    Object.defineProperty(dom, 'offsetLeft', { value: 16 });
+    Object.defineProperty(dom, 'clientLeft', { value: 2 });
+    dom.style.paddingLeft = '10px';
+    window.dispatchEvent(new Event('resize'));
+    expect(mount.style.paddingLeft).toBe('12px');
+
+    // The guide layer starts at the parent's padding edge instead.
+    editor.storage.editorRuler.guides!.set({ x: [100] });
+    expect((element.querySelector('.edr-guide-x') as HTMLElement).style.left).toBe('128px');
     editor.destroy();
   });
 });

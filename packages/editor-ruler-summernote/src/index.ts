@@ -3,6 +3,7 @@ import {
   createRuler,
   createVRuler,
   detectLanguage,
+  readBlockIndent,
   resolveRulerLabels,
   type Guides,
   type GuideSet,
@@ -194,7 +195,7 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
     }
 
     function alignMount(): void {
-      if (mount) mount.style.paddingLeft = `${contentPadding('paddingLeft') + vRulerOffset()}px`;
+      if (mount) mount.style.paddingLeft = `${editableEl().clientLeft + contentPadding('paddingLeft') + vRulerOffset()}px`;
     }
 
     /**
@@ -254,13 +255,7 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
       );
       const block = selectedBlocks()[0];
       if (!block) return { contentWidth, leftMargin: 0, rightMargin: 0, firstLineIndent: 0 };
-      const style = win.getComputedStyle(block);
-      return {
-        contentWidth,
-        leftMargin: parseFloat(style.marginLeft) || 0,
-        rightMargin: parseFloat(style.marginRight) || 0,
-        firstLineIndent: parseFloat(style.textIndent) || 0,
-      };
+      return { contentWidth, ...readBlockIndent(block) };
     }
 
     function currentTable(): HTMLTableElement | null {
@@ -274,7 +269,7 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
 
     function contentLeft(): number {
       const el = editableEl();
-      return el.getBoundingClientRect().left + contentPadding('paddingLeft');
+      return el.getBoundingClientRect().left + el.clientLeft + contentPadding('paddingLeft');
     }
 
     /** Column boundaries of the selected table in ruler coords, or null. */
@@ -335,7 +330,7 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
 
     function refresh(): void {
       alignMount();
-      if (vmount) vmount.style.paddingTop = `${contentPadding('paddingTop')}px`;
+      if (vmount) vmount.style.paddingTop = `${editableEl().clientTop + contentPadding('paddingTop')}px`;
       ruler?.refresh();
       vruler?.refresh();
       guides?.refresh();
@@ -354,7 +349,7 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
       vmount.className = 'edr-sn-vmount';
       vwrap.appendChild(vmount);
       vwrap.appendChild(el);
-      vmount.style.paddingTop = `${contentPadding('paddingTop')}px`;
+      vmount.style.paddingTop = `${editableEl().clientTop + contentPadding('paddingTop')}px`;
       vruler = createVRuler(vmount, {
         unit: ruler?.getUnit() ?? opts().unit ?? 'cm',
         ...(guides ? { guides } : {}),
@@ -472,8 +467,8 @@ export function defineRulerPlugin(jQuery: any, defineOptions: DefineRulerPluginO
 
       if (o.guides !== false) {
         guides = createGuides(parent, {
-          getOffsetLeft: () => contentPadding('paddingLeft'),
-          getOffsetTop: () => contentPadding('paddingTop'),
+          getOffsetLeft: () => el.offsetLeft + el.clientLeft + contentPadding('paddingLeft'),
+          getOffsetTop: () => el.offsetTop + el.clientTop + contentPadding('paddingTop'),
         });
       }
 

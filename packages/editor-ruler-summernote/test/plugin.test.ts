@@ -219,4 +219,51 @@ describe('defineRulerPlugin (Summernote)', () => {
     Plugin.call(instance, ctx.context);
     expect(instance.shouldInitialize()).toBe(false);
   });
+
+  it('a click on a handle writes no style and no undo step', () => {
+    const jq = makeJQuery();
+    defineRulerPlugin(jq);
+    const ctx = makeContext();
+    mountPlugin(jq, ctx);
+    const handle = document.querySelector('.edr-handle-left') as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 10 }));
+    expect(ctx.paragraph.getAttribute('style')).toBeNull();
+    expect(ctx.afterCommand).not.toHaveBeenCalled();
+  });
+
+  it('reads a percentage text-indent against the block width, not as px', () => {
+    const jq = makeJQuery();
+    defineRulerPlugin(jq);
+    const ctx = makeContext();
+    ctx.paragraph.style.textIndent = '5%';
+    Object.defineProperty(ctx.paragraph, 'clientWidth', { value: 400 });
+    mountPlugin(jq, ctx);
+    const indent = document.querySelector('.edr-handle-indent') as HTMLElement;
+    expect(indent.style.left).toBe('20px');
+  });
+
+  it('measures ruler and guides from the text start: border, strip, and padding', () => {
+    const jq = makeJQuery();
+    defineRulerPlugin(jq);
+    const ctx = makeContext({ vertical: true });
+    Object.defineProperty(ctx.editable, 'clientLeft', { value: 2 });
+    Object.defineProperty(ctx.editable, 'offsetLeft', { value: 23 });
+    ctx.editable.style.paddingLeft = '10px';
+    mountPlugin(jq, ctx);
+    expect((document.querySelector('.edr-sn-mount') as HTMLElement).style.paddingLeft).toBe('35px');
+
+    const strip = document.querySelector('.edr-vruler') as HTMLElement;
+    strip.dispatchEvent(new MouseEvent('pointerdown', { clientX: 1, clientY: 5, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 135, clientY: 5 }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 135, clientY: 5 }));
+    // 135 on screen is 100 on the ruler, so handles snap to the visible line.
+    const guide = document.querySelector('.edr-guide-x') as HTMLElement;
+    expect(guide.style.left).toBe('135px');
+    const handle = document.querySelector('.edr-handle-left') as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 35, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 132 }));
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 132 }));
+    expect(ctx.paragraph.style.marginLeft).toBe('100px');
+  });
 });

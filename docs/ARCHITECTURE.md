@@ -137,7 +137,11 @@ handle.addEventListener('pointerdown', (down) => {
   const startValue   = startMetrics[spec.key];
   const startX       = down.clientX;
 
+  let moved = false;
+
   const onMove = (move) => {
+    if (!moved && move.clientX === startX) return;  // still just a click
+    moved = true;
     // ★ start value + pointer delta — works wherever the ruler sits on screen
     const raw = startValue + spec.sign * (move.clientX - startX);
     let value = clamp(raw, lo, hi);
@@ -147,12 +151,13 @@ handle.addEventListener('pointerdown', (down) => {
     if (snapped !== null) value = clamp(spec.valueForPosition(startMetrics, snapped), lo, hi);
     applyValue(spec, startMetrics, value, 'drag');
   };
-  const onUp = () => {
-    applyValue(spec, startMetrics, lastValue, 'commit');  // one undo boundary
+  const onEnd = () => {
+    if (moved) applyValue(spec, startMetrics, lastValue, 'commit');  // one undo boundary
     refresh();
   };
-  window.addEventListener('pointermove', onMove);  // window-level, so the drag
-  window.addEventListener('pointerup', onUp);      // survives leaving the strip
+  // drag.ts: window-level listeners, so the drag survives leaving the strip.
+  // onEnd runs on pointerup and on pointercancel (the browser took the touch over).
+  trackDrag(window, down, signal, { move: onMove, end: onEnd });
 });
 ```
 
@@ -174,13 +179,9 @@ function getMetrics() {
   const el = editor.el;                          // the contenteditable
   const contentWidth = el.clientWidth - paddingLeft - paddingRight;
   const block = editor.selection.blocks()[0];
-  const style = getComputedStyle(block);
-  return {
-    contentWidth,
-    leftMargin:      parseFloat(style.marginLeft) || 0,
-    rightMargin:     parseFloat(style.marginRight) || 0,
-    firstLineIndent: parseFloat(style.textIndent) || 0,
-  };
+  // Computed margins and indent in px. A percentage text-indent stays "5%" in
+  // the computed style, so this resolves it against the block width.
+  return { contentWidth, ...readBlockIndent(block) };
 }
 ```
 
@@ -245,7 +246,9 @@ addGlobalAttributes() {
         // model → HTML: attribute renders as inline style
         renderHTML: (attrs) => ({ style: 'margin-left: 60px; text-indent: 40px' }),
         // HTML → model: existing inline styles parse back in (paste, initial load)
-        parseHTML: (el) => ({ marginLeft: parseFloat(el.style.marginLeft), ... }),
+        // Never parseFloat() here: that turns 2em into 2px. parseCssIndent()
+        // converts absolute units and hands relative values back as strings.
+        parseHTML: (el) => ({ marginLeft: parseCssIndent(el.style.marginLeft), ... }),
       },
     },
   }];
@@ -290,7 +293,9 @@ follows the design-tool convention — press an empty spot on the horizontal
 ruler and drag down for a horizontal guide (the vertical ruler drags out
 vertical guides); release back on the source ruler to discard, drag an
 existing guide back onto it to delete. Locking disables both creation and
-movement.
+movement. When the container itself scrolls (Froala's `.fr-wrapper`), guides
+live in the scrolled content: positions include its scroll offset and the layer
+is stretched over the full scrolled content.
 
 **Snapping** — during a handle drag, the handle's *visual position* is
 compared against vertical guides; within `guideSnap` px (default 5) the value
@@ -371,6 +376,8 @@ is what calls `history.recordUndo()`).
 ```
 packages/editor-ruler/src/
   units.ts     px ↔ cm/in conversion, tick computation (pure functions)
+  css.ts       CSS length parsing, block indent and ruler origin (@internal helpers)
+  drag.ts      pointer tracking shared by every drag
   ruler.ts     horizontal ruler: handles, drags, clamps, snap, column markers
   vruler.ts    vertical scale strip
   guides.ts    guide-line overlay

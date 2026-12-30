@@ -31,6 +31,10 @@ ruler.setUnit('in');  // switch scale
 ruler.destroy();
 ```
 
+Clicking a handle without dragging it does not call `onChange`. If the browser cancels a drag (`pointercancel`), you still get the `commit` for the last value.
+
+With `guides`, a touch drag on the ruler strip creates a guide instead of scrolling the page. `getOffsetLeft` / `getOffsetTop` of `createGuides` are measured from the container's padding edge (inside its border) to the ruler's 0 point; the container's scroll position is handled for you.
+
 Handles are keyboard-accessible sliders (`←`/`→`, `Shift` ×10, `Home`/`End`) with ARIA attributes. Styling via CSS custom properties: `--edr-bg`, `--edr-border`, `--edr-fg`, `--edr-handle`, `--edr-handle-active`, `--edr-accent`.
 
 CDN usage (no build tools) — the iife build exposes an `EditorRuler` global:

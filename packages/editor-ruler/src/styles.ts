@@ -46,7 +46,7 @@ const CSS = `
 .edr-handle-indent { top: 0; }
 .edr-handle-left { bottom: 0; }
 .edr-handle-right { bottom: 0; }
-.edr-ruler.edr-has-guides { cursor: copy; }
+.edr-ruler.edr-has-guides { cursor: copy; touch-action: none; }
 .edr-ruler.edr-has-guides .edr-handle { cursor: ew-resize; }
 .edr-vruler {
   position: relative;
@@ -78,6 +78,7 @@ const CSS = `
 .edr-guide {
   position: absolute;
   pointer-events: auto;
+  touch-action: none;
 }
 .edr-guide::before {
   content: '';
@@ -111,7 +112,7 @@ const CSS = `
   right: 0;
   height: 1px;
 }
-.edr-vruler.edr-has-guides { cursor: copy; }
+.edr-vruler.edr-has-guides { cursor: copy; touch-action: none; }
 .edr-colmark {
   position: absolute;
   bottom: 2px;
@@ -120,6 +121,7 @@ const CSS = `
   margin-left: -4px;
   box-sizing: border-box;
   cursor: col-resize;
+  touch-action: none;
   z-index: 3;
   background: var(--edr-colmark, #e5e7eb);
   border: 1px solid var(--edr-fg, #5f6570);

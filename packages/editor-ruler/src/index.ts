@@ -27,3 +27,4 @@ export {
 } from './guides';
 export { detectLanguage, resolveRulerLabels, RULER_LABEL_LOCALES } from './locales';
 export { ensureStyles } from './styles';
+export { parseCssIndent, readBlockIndent, rulerInset } from './css';

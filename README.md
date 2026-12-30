@@ -159,7 +159,7 @@ Tiptap, CKEditor 5, and Summernote take the same controls under their own config
 - Left margin / right margin / first-line indent handles (hanging indent supported)
 - **Vertical ruler** (`createVRuler`) — a scale strip for the editor's left edge
 - **Guide lines** (`createGuides`) — design-tool convention: drag down from the horizontal ruler for a horizontal guide, right from the vertical ruler for a vertical guide (draggable, lockable, deleted by dropping back on the ruler; purely visual, never in the document HTML)
-- Live drag preview + a single undo boundary per gesture (`commit` phase)
+- Live drag preview + a single undo boundary per gesture (`commit` phase); clicking a handle without moving it changes nothing
 - Keyboard accessible: handles are focusable sliders (`←`/`→`, `Shift` for 10px, `Home`/`End`)
 - cm / in / px scales, switchable at runtime
 - Themeable via CSS custom properties (`--edr-*`), dark-mode aware
@@ -168,7 +168,7 @@ Tiptap, CKEditor 5, and Summernote take the same controls under their own config
 - Tables & images push like Word: a selection in a table indents the **whole table**, paragraphs inside cells indent individually, and images move with their block
 - **Table column markers**: inside a table the ruler shows draggable boundary markers that resize adjacent columns (skipped for tables with merged cells)
 - **Guide snapping**: handles and column markers snap to nearby guides during drags (`guideSnap` option, default 5px)
-- Output is plain inline CSS — `<p style="margin-left: 75px; text-indent: 38px">` — so exported HTML keeps its layout anywhere
+- Output is plain inline CSS — `<p style="margin-left: 75px; text-indent: 38px">` — so exported HTML keeps its layout anywhere. Existing values with no fixed px size (`2em`, `5%`, `auto`) are left as they are until you move that handle
 
 ## Demo
 
@@ -197,7 +197,7 @@ Covered by that promise:
 
 - Every symbol exported from the packages' entry points, and the options / config each adapter accepts
 - The `--edr-*` CSS custom properties used for theming
-- The output contract — indentation is written as plain inline CSS (`margin-left` / `margin-right` / `text-indent`, in px)
+- The output contract — indentation the ruler writes is plain inline CSS (`margin-left` / `margin-right` / `text-indent`, in px)
 
 Deliberately **not** covered, so they can keep improving:
 

@@ -44,6 +44,8 @@ ClassicEditor.create(document.querySelector('#editor'), {
 
 Indentation is stored as model attributes (`rulerMarginLeft` / `rulerMarginRight` / `rulerTextIndent`) and down-cast to **plain inline CSS** (`<p style="margin-left:75px">`), so `getData()` output is portable and existing inline indentation up-casts back in. A whole drag gesture is exactly **one undo step**.
 
+Absolute lengths in loaded content (`36pt`, `1cm`) become the equal px number. Values with no fixed px size (`2em`, `5%`, `auto`) stay strings in the same model attributes and are written back unchanged, so code that reads these attributes should accept `number | string`. The ruler shows their rendered size, and moving a handle replaces that one value with px.
+
 The plugin registers an **`editorRuler` toolbar item** — a ruler-icon dropdown holding Show/Hide, Vertical Ruler, Lock Guides, Clear Guides, and the cm/inch/px unit switch (active states checkmarked; labels localize to the editor UI language, ko/en built in). The full API also lives at `editor.plugins.get('EditorRuler')` (`ruler`, `vruler`, `guides`, `show`/`hide`/`toggle`, `showVRuler`/`hideVRuler`/`toggleVRuler`, `setUnit`, `setGuidesLocked`, `clearGuides`). Dragging right from the vertical ruler drops a vertical guide.
 
 Requires `ckeditor5 >= 42` (the unified npm package).

@@ -47,6 +47,8 @@ new Editor({
 
 Indentation is stored as a `rulerIndent` node attribute and rendered as **plain inline CSS** (`<p style="margin-left: 75px">`), so `editor.getHTML()` output is portable and existing inline indentation parses back in. A whole drag gesture is exactly **one undo step** (drag transactions skip history; the release records baseline → final).
 
+Absolute lengths in loaded content (`36pt`, `1cm`) become the equal px number. Values with no fixed px size (`2em`, `5%`, `auto`) are kept in `rulerIndent.raw` and rendered back unchanged; the ruler shows their rendered size, and moving a handle replaces that one value with px.
+
 Visibility is controlled with the **`showRuler` / `hideRuler` / `toggleRuler` commands** (`editor.commands.toggleRuler()`); the current state is at `editor.storage.editorRuler.visible`. The **vertical ruler** has matching commands — `showVerticalRuler` / `hideVerticalRuler` / `toggleVerticalRuler` — with state at `editor.storage.editorRuler.verticalVisible`; dragging right from it drops a vertical guide. The ruler API is available at `editor.storage.editorRuler.ruler` (`refresh`/`setUnit`/…), the vertical strip at `editor.storage.editorRuler.vruler`, and guides at `editor.storage.editorRuler.guides`.
 
 Works with Tiptap v2 and v3 (`@tiptap/core >= 2`).

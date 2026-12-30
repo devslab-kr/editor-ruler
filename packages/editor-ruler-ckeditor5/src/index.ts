@@ -4,7 +4,10 @@ import {
   createRuler,
   createVRuler,
   detectLanguage,
+  parseCssIndent,
+  readBlockIndent,
   resolveRulerLabels,
+  rulerInset,
   type Guides,
   type Ruler,
   type RulerChange,
@@ -101,7 +104,9 @@ declare module 'ckeditor5' {
  * Indentation is stored as model attributes (`rulerMarginLeft` /
  * `rulerMarginRight` / `rulerTextIndent`) and down-cast to plain inline CSS,
  * so `getData()` output is portable and existing inline indentation up-casts
- * back in. A whole drag gesture is exactly one undo step.
+ * back in: absolute lengths (`36pt`, `1cm`) become px numbers, while values with
+ * no fixed px size (`2em`, `5%`, `auto`) stay strings and are written back
+ * untouched. A whole drag gesture is exactly one undo step.
  */
 export class EditorRulerPlugin extends Plugin {
   public static get pluginName(): 'EditorRuler' {
@@ -116,8 +121,9 @@ export class EditorRulerPlugin extends Plugin {
   private _vmountEl: HTMLElement | null = null;
   private _domRoot: HTMLElement | null = null;
   private _vVisible = false;
+  private _align: (() => void) | null = null;
   private _cleanup: Array<() => void> = [];
-  private _gestureBaseline: Map<any, Record<string, number | null>> | null = null;
+  private _gestureBaseline: Map<any, Record<string, number | string | null>> | null = null;
 
   public get ruler(): Ruler | null {
     return this._ruler;
@@ -136,6 +142,8 @@ export class EditorRulerPlugin extends Plugin {
   public show(): void {
     if (this._mountEl) this._mountEl.style.display = '';
     this._visible = true;
+    // A hidden mount has no position, so it could not be aligned until now.
+    this._align?.();
     this._ruler?.refresh();
   }
 
@@ -158,6 +166,7 @@ export class EditorRulerPlugin extends Plugin {
     this._vmountEl.style.display = '';
     this._vmountEl.style.visibility = '';
     this._vVisible = true;
+    this._align?.();
     this._vruler?.refresh();
     this._ruler?.refresh();
     this._guides?.refresh();
@@ -172,6 +181,7 @@ export class EditorRulerPlugin extends Plugin {
       this._vmountEl.style.display = 'none';
     }
     this._vVisible = false;
+    this._align?.();
     this._ruler?.refresh();
     this._guides?.refresh();
   }
@@ -213,14 +223,17 @@ export class EditorRulerPlugin extends Plugin {
     for (const attr of ATTRS) {
       editor.conversion.for('downcast').attributeToAttribute({
         model: attr.model,
-        view: (value: number) => ({ key: 'style', value: { [attr.style]: `${value}px` } }),
+        view: (value: number | string) => ({
+          key: 'style',
+          value: { [attr.style]: typeof value === 'number' ? `${value}px` : value },
+        }),
       });
       for (const tag of UPCAST_TAGS) {
         editor.conversion.for('upcast').attributeToAttribute({
           view: { name: tag, styles: { [attr.style]: /.+/ } },
           model: {
             key: attr.model,
-            value: (viewElement: any) => parseFloat(viewElement.getStyle(attr.style)) || 0,
+            value: (viewElement: any) => parseCssIndent(viewElement.getStyle(attr.style)),
           },
         });
       }
@@ -309,6 +322,7 @@ export class EditorRulerPlugin extends Plugin {
       this._vmountEl = null;
     }
     this._domRoot = null;
+    this._align = null;
     this._vVisible = false;
     this._mountEl?.remove();
     this._mountEl = null;
@@ -338,7 +352,7 @@ export class EditorRulerPlugin extends Plugin {
     vmount.className = 'edr-ck-vmount';
     vwrap.appendChild(vmount);
     vwrap.appendChild(domRoot);
-    vmount.style.paddingTop = `${pad('paddingTop')}px`;
+    vmount.style.paddingTop = `${domRoot.clientTop + pad('paddingTop')}px`;
     this._vwrapEl = vwrap;
     this._vmountEl = vmount;
     this._vruler = createVRuler(vmount, {
@@ -386,13 +400,19 @@ export class EditorRulerPlugin extends Plugin {
         domRoot.clientWidth - padding('paddingLeft') - padding('paddingRight'),
       );
       const block = this._selectedBlocks()[0];
-      const read = (name: string): number =>
-        block?.hasAttribute(name) ? Number(block.getAttribute(name)) || 0 : 0;
+      const read = ({ model, key }: (typeof ATTRS)[number]): number => {
+        const value = block?.getAttribute(model);
+        if (typeof value !== 'string') return Number(value) || 0;
+        // No fixed px size (`2em`, `5%`): show it as the browser renders it.
+        const viewElement = editor.editing.mapper.toViewElement(block);
+        const el = viewElement && editor.editing.view.domConverter.mapViewToDom(viewElement);
+        return el ? readBlockIndent(el)[key] : 0;
+      };
       return {
         contentWidth,
-        leftMargin: read('rulerMarginLeft'),
-        rightMargin: read('rulerMarginRight'),
-        firstLineIndent: read('rulerTextIndent'),
+        leftMargin: read(ATTRS[0]),
+        rightMargin: read(ATTRS[1]),
+        firstLineIndent: read(ATTRS[2]),
       };
     };
 
@@ -440,8 +460,8 @@ export class EditorRulerPlugin extends Plugin {
 
     if (config.guides !== false) {
       this._guides = createGuides(host, {
-        getOffsetLeft: () => domRoot.offsetLeft + padding('paddingLeft'),
-        getOffsetTop: () => domRoot.offsetTop + padding('paddingTop'),
+        getOffsetLeft: () => domRoot.offsetLeft + domRoot.clientLeft + padding('paddingLeft'),
+        getOffsetTop: () => domRoot.offsetTop + domRoot.clientTop + padding('paddingTop'),
       });
     }
 
@@ -461,8 +481,9 @@ export class EditorRulerPlugin extends Plugin {
     });
 
     const align = () => {
-      mount.style.paddingLeft = `${domRoot.offsetLeft + padding('paddingLeft')}px`;
+      mount.style.paddingLeft = `${rulerInset(mount, domRoot)}px`;
     };
+    this._align = align;
     align();
 
     const refresh = () => {
@@ -474,10 +495,16 @@ export class EditorRulerPlugin extends Plugin {
     const selection = editor.model.document.selection;
     selection.on('change:range', refresh);
     editor.model.document.on('change:data', refresh);
+    // Relative values are measured in the DOM, which is still the old one during
+    // change:data. The view itself renders at low priority.
+    const view = editor.editing.view;
+    const afterRender = () => this._ruler?.refresh();
+    view.on('render', afterRender, { priority: 'lowest' });
     win.addEventListener('resize', refresh);
     this._cleanup.push(() => {
       selection.off('change:range', refresh);
       editor.model.document.off('change:data', refresh);
+      view.off('render', afterRender);
       win.removeEventListener('resize', refresh);
     });
 

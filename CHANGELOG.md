@@ -9,6 +9,53 @@ with a shared version number.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Clicking a ruler handle or a column marker without moving it no longer
+  writes anything.** It used to commit the first block's value to every selected
+  block and add an undo step (all adapters).
+  / 줄자 핸들이나 컬럼 마커를 움직이지 않고 클릭만 하면 더 이상 아무 값도 쓰지
+  않습니다. 전에는 첫 블록의 값을 선택한 모든 블록에 쓰고 undo 스텝을
+  추가했습니다(모든 어댑터).
+- **Tiptap, CKEditor 5: margins and indents in other units are no longer
+  reinterpreted as px on load.** Absolute lengths are converted (`36pt` → `48px`);
+  values with no fixed px size (`2em`, `5%`, `auto`) are written back unchanged
+  until that handle is moved. In Tiptap they are in the new optional
+  `rulerIndent.raw`; in CKEditor 5 the `rulerMarginLeft` / `rulerMarginRight` /
+  `rulerTextIndent` model attribute holds the string.
+  / Tiptap, CKEditor 5: 다른 단위의 여백과 들여쓰기를 불러올 때 px로 잘못 읽지
+  않습니다. 절대 길이는 변환하고(`36pt` → `48px`), px 크기가 정해지지 않은
+  값(`2em`, `5%`, `auto`)은 해당 핸들을 움직이기 전까지 그대로 출력합니다.
+  Tiptap은 새 선택 필드 `rulerIndent.raw`에, CKEditor 5는 기존 모델 속성에
+  문자열로 보관합니다.
+- Froala, Summernote: a `text-indent` with a percentage (`5%`, `calc(5% + 10px)`)
+  is shown at its rendered size instead of as that many px or 0.
+  / Froala, Summernote: 퍼센트가 들어간 `text-indent`(`5%`, `calc(5% + 10px)`)를
+  같은 숫자의 px나 0이 아니라 실제 렌더된 크기로 표시합니다.
+- Touch: dragging out a guide, moving a guide, or moving a column marker no
+  longer scrolls the page, and a drag cancelled by the browser no longer leaves a
+  half-made guide behind. With guides on, the ruler strip therefore no longer
+  scrolls the page by touch.
+  / 터치: 가이드를 만들거나 옮길 때, 컬럼 마커를 옮길 때 페이지가 스크롤되지
+  않으며, 브라우저가 드래그를 취소해도 만들다 만 가이드가 남지 않습니다. 따라서
+  가이드가 켜져 있으면 줄자 위를 손가락으로 끌어 페이지를 스크롤할 수 없습니다.
+- The ruler's 0 point and guides now line up with the text when the editor or its
+  container has a border or padding, and when the vertical ruler is toggled.
+  `createGuides` offsets are measured from the container's padding edge, which is
+  where guides were already drawn; the old doc comment said border edge.
+  / 에디터나 컨테이너에 테두리나 패딩이 있을 때, 세로 줄자를 켜고 끌 때도 줄자
+  0점과 가이드가 글자 시작 위치에 맞습니다. `createGuides`의 오프셋 기준은
+  컨테이너의 패딩 경계입니다(가이드는 원래 여기에 그려졌고, 이전 주석은 테두리
+  경계라고 잘못 적혀 있었습니다).
+- Guides dropped while the container is scrolled (Froala with a fixed height) land
+  under the pointer, and guides span the full scrolled content.
+  / 컨테이너를 스크롤한 상태(높이를 고정한 Froala)에서 놓은 가이드가 포인터
+  위치에 놓이고, 가이드가 스크롤되는 내용 전체에 걸쳐 그려집니다.
+- Clicking a guide without moving it no longer fires `onChange`, nor deletes a
+  guide sitting on the container's edge.
+  / 가이드를 움직이지 않고 클릭하면 `onChange`가 호출되지 않고, 컨테이너
+  가장자리에 있는 가이드가 삭제되지도 않습니다.
+
 ## [1.1.1] - 2026-11-09
 
 ### Changed

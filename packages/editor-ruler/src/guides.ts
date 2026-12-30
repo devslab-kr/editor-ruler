@@ -1,3 +1,4 @@
+import { trackDrag } from './drag';
 import { ensureStyles } from './styles';
 
 /** 'x' = vertical line positioned along the x axis; 'y' = horizontal line along y. */
@@ -9,9 +10,9 @@ export interface GuideSet {
 }
 
 export interface GuidesOptions {
-  /** Left offset (px) from the container's border edge to the ruler's 0 point. */
+  /** Left offset (px) from the container's padding edge (inside its border) to the ruler's 0 point. */
   getOffsetLeft?: () => number;
-  /** Top offset (px) from the container's border edge to the vertical ruler's 0 point. */
+  /** Top offset (px) from the container's padding edge (inside its border) to the vertical ruler's 0 point. */
   getOffsetTop?: () => number;
   /** Fired after a guide is added, moved, removed, or the set is cleared. */
   onChange?: (guides: GuideSet) => void;
@@ -98,6 +99,21 @@ export function createGuides(container: HTMLElement, options: GuidesOptions = {}
     return el;
   }
 
+  /**
+   * When the container itself scrolls, `inset: 0` covers only the first
+   * viewport. Stretch the layer over the whole scrolled content, measured
+   * without the layer so it can shrink again.
+   */
+  function fitLayer(): void {
+    layer.style.height = '';
+    layer.style.width = '';
+    layer.style.display = 'none';
+    const { scrollHeight, scrollWidth } = container;
+    layer.style.display = visible ? '' : 'none';
+    if (scrollHeight > container.clientHeight) layer.style.height = `${scrollHeight}px`;
+    if (scrollWidth > container.clientWidth) layer.style.width = `${scrollWidth}px`;
+  }
+
   function addGuide(axis: GuideAxis, pos: number): GuideEntry {
     const entry: GuideEntry = { axis, pos: Math.max(0, pos), el: makeGuideEl(axis) };
     position(entry);
@@ -121,23 +137,29 @@ export function createGuides(container: HTMLElement, options: GuidesOptions = {}
         down.stopPropagation();
         const start = entry.axis === 'x' ? down.clientX : down.clientY;
         const startPos = entry.pos;
+        const scroll = () => (entry.axis === 'x' ? container.scrollLeft : container.scrollTop);
+        const startScroll = scroll();
         const containerRect = container.getBoundingClientRect();
-        const onMove = (move: PointerEvent) => {
-          const client = entry.axis === 'x' ? move.clientX : move.clientY;
-          entry.pos = Math.max(0, startPos + (client - start));
-          position(entry);
-        };
-        const onUp = (up: PointerEvent) => {
-          win.removeEventListener('pointermove', onMove);
-          win.removeEventListener('pointerup', onUp);
-          // Released back past the container edge on the source-ruler side → delete.
-          const gone =
-            entry.axis === 'x' ? up.clientX < containerRect.left : up.clientY < containerRect.top;
-          if (gone) removeGuide(entry);
-          notify();
-        };
-        win.addEventListener('pointermove', onMove, { signal });
-        win.addEventListener('pointerup', onUp, { signal });
+        trackDrag(win, down, signal, {
+          move(move) {
+            const client = entry.axis === 'x' ? move.clientX : move.clientY;
+            entry.pos = Math.max(0, startPos + (client - start) + (scroll() - startScroll));
+            position(entry);
+          },
+          end(up, cancelled) {
+            if (cancelled) {
+              entry.pos = startPos;
+              position(entry);
+              return;
+            }
+            const client = entry.axis === 'x' ? up.clientX : up.clientY;
+            // Released back past the container edge on the source-ruler side → delete.
+            const edge = entry.axis === 'x' ? containerRect.left : containerRect.top;
+            const gone = client !== start && client < edge;
+            if (gone) removeGuide(entry);
+            if (gone || entry.pos !== startPos) notify();
+          },
+        });
       },
       { signal },
     );
@@ -150,6 +172,7 @@ export function createGuides(container: HTMLElement, options: GuidesOptions = {}
       for (const g of [...guides]) removeGuide(g);
       for (const x of next.x ?? []) addGuide('x', x);
       for (const y of next.y ?? []) addGuide('y', y);
+      if (guides.length > 0) fitLayer();
       notify();
     },
     clear() {
@@ -172,13 +195,15 @@ export function createGuides(container: HTMLElement, options: GuidesOptions = {}
       event.preventDefault();
       const rulerRect = rulerRoot.getBoundingClientRect();
       const containerRect = container.getBoundingClientRect();
+      fitLayer();
       const temp = makeGuideEl(axis, true);
+      // Guides live in the container's scrolled content, inside its border.
       const posFrom = (clientX: number, clientY: number) =>
         Math.max(
           0,
           axis === 'x'
-            ? clientX - containerRect.left - offsetLeft()
-            : clientY - containerRect.top - offsetTop(),
+            ? clientX - containerRect.left - container.clientLeft + container.scrollLeft - offsetLeft()
+            : clientY - containerRect.top - container.clientTop + container.scrollTop - offsetTop(),
         );
       let pos = posFrom(event.clientX, event.clientY);
       const place = () => {
@@ -186,26 +211,26 @@ export function createGuides(container: HTMLElement, options: GuidesOptions = {}
         else temp.style.top = `${offsetTop() + pos}px`;
       };
       place();
-      const onMove = (move: PointerEvent) => {
-        pos = posFrom(move.clientX, move.clientY);
-        place();
-      };
-      const onUp = (up: PointerEvent) => {
-        win.removeEventListener('pointermove', onMove);
-        win.removeEventListener('pointerup', onUp);
-        temp.remove();
-        // Commit only when released past the source ruler, over the content.
-        const committed =
-          axis === 'y' ? up.clientY > rulerRect.bottom : up.clientX > rulerRect.right;
-        if (committed) {
-          addGuide(axis, pos);
-          notify();
-        }
-      };
-      win.addEventListener('pointermove', onMove, { signal });
-      win.addEventListener('pointerup', onUp, { signal });
+      trackDrag(win, event, signal, {
+        move(move) {
+          pos = posFrom(move.clientX, move.clientY);
+          place();
+        },
+        end(up, cancelled) {
+          temp.remove();
+          // Commit only when released past the source ruler, over the content.
+          const committed =
+            !cancelled &&
+            (axis === 'y' ? up.clientY > rulerRect.bottom : up.clientX > rulerRect.right);
+          if (committed) {
+            addGuide(axis, pos);
+            notify();
+          }
+        },
+      });
     },
     refresh() {
+      if (guides.length > 0) fitLayer();
       for (const g of guides) position(g);
     },
     destroy() {

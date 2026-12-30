@@ -9,6 +9,8 @@ with a shared version number.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
 ### Fixed
 
 - **Clicking a ruler handle or a column marker without moving it no longer

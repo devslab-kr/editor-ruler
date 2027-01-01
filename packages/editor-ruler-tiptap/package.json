@@ -54,7 +54,7 @@
     "@tiptap/core": ">=2.0.0"
   },
   "devDependencies": {
-    "@tiptap/core": "^3.6.5",
+    "@tiptap/core": "^3.30.5",
     "@tiptap/pm": "^3.6.5",
     "@tiptap/starter-kit": "^3.6.5"
   }

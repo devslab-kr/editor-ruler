@@ -54,6 +54,6 @@
     "ckeditor5": ">=42.0.0"
   },
   "devDependencies": {
-    "ckeditor5": "^48.4.0"
+    "ckeditor5": "^48.5.1"
   }
 }
